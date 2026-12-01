@@ -1,6 +1,6 @@
 &ACCESS RVP
 &PARAM EDITMASK = *
-DEF TeachGrasps( )
+DEF CADMatchTeachGrasps( )
    ;------------------------------------------------------------------------
    ; TeachGrasps Program - CADMatch GPR (Grasp Pose Registry) Teach Utility
    ;

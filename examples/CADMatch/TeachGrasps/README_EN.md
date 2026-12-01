@@ -39,7 +39,7 @@ To record physical TCP poses without inserting actual motion commands into the p
 ![Touch Up Steps on SmartPAD](teach-pendant-touchup.png)
 
 #### Method B: Direct DAT Editing & WorkVisual
-You can also touch up coordinates for variables `XT01` through `XT10` directly inside [TeachGrasps.dat](TeachGrasps.dat) or edit them via WorkVisual. 
+You can also touch up coordinates for variables `XT01` through `XT10` directly inside [CADMatchTeachGrasps.dat](CADMatchTeachGrasps.dat) or edit them via WorkVisual. 
 
 *Note: For this method, make sure the correct tool is active in the Tool Selector in the SmartPAD top status bar:*
 
@@ -52,7 +52,7 @@ You can also touch up coordinates for variables `XT01` through `XT10` directly i
 Teaching different grasps might require different gripper openings. 
 
 To adjust the physical gripper opening during teaching:
-1. Tap/click on one of the gripper move lines in [TeachGrasps.src](TeachGrasps.src#L71-L76):
+1. Tap/click on one of the gripper move lines in [CADMatchTeachGrasps.src](CADMatchTeachGrasps.src#L71-L76):
    - `GripperEGIMoveToAbsPos(opening_3)`
    - `GripperEGIMoveToAbsPos(opening_2)`
    - `GripperEGIMoveToAbsPos(opening_1)`

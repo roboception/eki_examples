@@ -39,7 +39,7 @@ So zeichnen Sie physische TCP-Posen auf, ohne tatsächliche Roboterbewegungsbefe
 ![Touch Up Schritte auf dem SmartPAD](teach-pendant-touchup.png)
 
 #### Methode B: Direktes Bearbeiten der DAT-Datei & WorkVisual
-Sie können die Koordinaten für die Variablen `XT01` bis `XT10` auch direkt in [TeachGrasps.dat](TeachGrasps.dat) teachen/ändern oder diese über WorkVisual bearbeiten.
+Sie können die Koordinaten für die Variablen `XT01` bis `XT10` auch direkt in [CADMatchTeachGrasps.dat](CADMatchTeachGrasps.dat) teachen/ändern oder diese über WorkVisual bearbeiten.
 
 *Hinweis: Stellen Sie bei dieser Methode sicher, dass das richtige Werkzeug im Tool-Selector in der oberen Statuszeile des SmartPADs aktiv ist:*
 ![Tool Selector](tool-select.png)
@@ -51,7 +51,7 @@ Sie können die Koordinaten für die Variablen `XT01` bis `XT10` auch direkt in 
 Das Einlernen unterschiedlicher Griffe kann unterschiedliche Greiferöffnungen erfordern.
 
 So passen Sie die physische Greiferöffnung während des Einlernens an:
-1. Tippen/Klicken Sie auf eine der Greifer-Bewegungszeilen in [TeachGrasps.src](TeachGrasps.src#L71-L76):
+1. Tippen/Klicken Sie auf eine der Greifer-Bewegungszeilen in [CADMatchTeachGrasps.src](CADMatchTeachGrasps.src#L71-L76):
    - `GripperEGIMoveToAbsPos(opening_3)`
    - `GripperEGIMoveToAbsPos(opening_2)`
    - `GripperEGIMoveToAbsPos(opening_1)`

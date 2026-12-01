@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-This KUKA KRL program (`CadMatchExample.src`) demonstrates CAD-based object detection and pick-and-place operations using Roboception's rc_visard or rc_cube with the CADMatch software module. The robot identifies objects based on a predefined CAD template and attempts to pick them up and place them at a specified location.
+This KUKA KRL program (`CADMatchBasic.src`) demonstrates CAD-based object detection and pick-and-place operations using Roboception's rc_visard or rc_cube with the CADMatch software module. The robot identifies objects based on a predefined CAD template and attempts to pick them up and place them at a specified location.
 
 The program follows these main steps:
 1.  Initializes the robot and EKI (EtherNet/KRL Interface) communication.
@@ -11,18 +11,15 @@ The program follows these main steps:
     1.  Configures detection parameters (e.g., template ID, pose frame, region of interest).
     2.  Triggers the object detection service.
     3.  Includes a retry mechanism if detection fails.
-    4.  If an object is successfully detected, it reads the grasp information and the associated `gripper_id`.
-    5.  Determines the target gripper opening based on the received `gripper_id`.
-    6.  Additionally, it reads the `grasp_id` for the detected object.
-    7.  Selects a specific `PLACEPOSE` (e.g., `PLACEPOSE1`, `PLACEPOSE2`) based on the `grasp_id`.
-    8.  Executes a pick-and-place sequence using the selected `PLACEPOSE`:
+    4.  If an object is successfully detected, it reads the grasp poses.
+    5.  Executes a pick-and-place sequence with the first grasp and the taught `PLACEPOSE`:
         1.  Moves to a pre-grasp position above the object.
         2.  Moves to the grasp position.
-        3.  Closes the gripper (using the determined opening).
+        3.  Closes the gripper.
         4.  Moves to a pre-place position.
         5.  Moves to the final place position.
-        6.  Opens the gripper.
-    9.  Returns to the start position and repeats the cycle.
+        6.  Opens the gripper to `defaultOpening`.
+    6.  Returns to the start position and repeats the cycle.
 4.  Stops the CADMatch service upon program termination.
 
 ## 2. Prerequisites
@@ -36,7 +33,7 @@ The program follows these main steps:
 
 ## 3. Configuration Parameters
 
-The following parameters at the beginning of `CadMatchExample.src` need to be configured before running the program:
+The following parameters at the beginning of `CADMatchBasic.src` need to be configured before running the program:
 
 *   **EKI Service Names:**
     *   `serviceNameDetect[]`: EKI service name for object detection (e.g., `"rc_cadmatch-detect_object"`).
@@ -56,22 +53,21 @@ The following parameters at the beginning of `CadMatchExample.src` need to be co
 *   **Detection Retry Configuration:**
     *   `MAX_DETECTION_RETRIES`: Maximum number of times the program will attempt detection if it fails (e.g., `3`).
 *   **Gripper Configuration:**
-    *   `defaultOpening`: Default opening value for the gripper (e.g., `100.0`). This is used if no specific `gripper_id` is matched from the detection results.
+    *   `defaultOpening`: Default opening value for the gripper (e.g., `100.0`). Opening used when releasing the object.
 
 ## 4. Taught Positions
 
-The following positions need to be taught in the associated `.dat` file (`CadMatchExample.dat`):
+The following positions need to be taught in the associated `.dat` file (`CADMatchBasic.dat`):
 
 *   `STARTPOSE`: The robot's starting/home position.
-*   `PLACEPOSE`: The default target position where the object will be placed if no specific `grasp_id` matches.
-*   `PLACEPOSE1`, `PLACEPOSE2`: Alternative target positions, selected based on the `grasp_id` of the detected object.
+*   `PLACEPOSE`: The target position where the object is placed.
 
 ## 5. Gripper Control
 
 The program uses two functions for gripper control:
 
 *   `GripperClose()`: Implement the logic to close your specific gripper.
-*   `GripperOpen(targetOpening : REAL)`: Implement the logic to open your specific gripper to the `targetOpening` value. This value is determined based on the `gripper_id` received from the CADMatch module or defaults to `defaultOpening`.
+*   `GripperOpen(targetOpening : REAL)`: Implement the logic to open your specific gripper to the `targetOpening` value. In this example it is always `defaultOpening`.
 
 You must adapt the example lines within these functions (e.g., `SetOutput(...)` or `SetAnalogOutput(...)`) to match your gripper's interface.
 
@@ -81,10 +77,7 @@ You must adapt the example lines within these functions (e.g., `SetOutput(...)` 
 2.  **Detection Loop:**
     *   The program attempts to detect objects using `PerformDetection`. This function sends the configured parameters (template ID, ROI, collision parameters, current robot flange pose) to the `serviceNameDetect` EKI service.
     *   If detection fails, it retries up to `MAX_DETECTION_RETRIES` times, displaying the error message from the vision system on each attempt.
-    *   If detection is successful, `RC_READRESULT` parses the response. The program currently focuses on the first detected grasp (`DETECTEDGRASPS[1]`). It reads the `gripper_id` associated with this grasp.
-    *   **Gripper ID Logic:** Based on the `RECEIVED_GRIPPER_ID[]` (e.g., "gripper_a", "gripper_b"), a `targetOpening` value is set. If the ID is unknown or "none", `defaultOpening` is used.
-    *   The `grasp_id` (e.g., "grasp_1") is also read into `RECEIVED_GRASP_ID[]` and printed to the KCP.
-    *   **Place Pose Selection:** Based on the value of `RECEIVED_GRASP_ID[]`, a `selectedPlacePose` is chosen (e.g., `PLACEPOSE1` if "grasp_1", `PLACEPOSE2` if "grasp_2", otherwise the default `PLACEPOSE`).
+    *   If detection is successful, `RC_READRESULT` parses the response. The program currently focuses on the first detected grasp (`DETECTEDGRASPS[1]`).
 3.  **Pick and Place (`ExecutePickAndPlace`):**
     *   **Pre-Grasp:** The robot moves to `PREGRASPPOSE`, which is calculated by applying `MOT_PRE_GRASP_Z_OFFSET` to the `Z` coordinate of the detected `GRASPPOSE`.
     *   **Grasp:** The robot moves linearly to the `GRASPPOSE`.
@@ -92,9 +85,7 @@ You must adapt the example lines within these functions (e.g., `SetOutput(...)` 
     *   **Lift:** The robot moves back to `PREGRASPPOSE`.
     *   **Pre-Place:** The robot moves to `PREPLACEPOSE`, calculated by applying `MOT_PRE_PLACE_Z_OFFSET` to the `Z` coordinate of the taught `PLACEPOSE`.
     *   **Place:** The robot moves linearly to `PLACEPOSE`.
-    *   **Pre-Place:** The robot moves to `PREPLACEPOSE`, calculated by applying `MOT_PRE_PLACE_Z_OFFSET` to the `Z` coordinate of the `selectedPlacePose`.
-    *   **Place:** The robot moves linearly to the `selectedPlacePose`.
-    *   **Open Gripper:** `GripperOpen(targetOpening)` is called, using the determined opening value.
+    *   **Open Gripper:** `GripperOpen(defaultOpening)` is called.
     *   **Retreat:** The robot moves back to `PREPLACEPOSE`.
     *   **Return Home:** The robot moves to `STARTPOSE`.
 4.  **Loop Continuation:** The program loops back to attempt another detection.
@@ -102,9 +93,8 @@ You must adapt the example lines within these functions (e.g., `SetOutput(...)` 
 
 ## 7. Customization
 
-*   **Multiple Objects:** To process more than one detected object per cycle, modify the loop in `DEF CadMatchExample()` to iterate from `1` to `NUMDETECTEDGRASPS` and call `ExecutePickAndPlace` for each valid grasp.
+*   **Multiple Objects:** To process more than one detected object per cycle, modify the loop in `DEF CADMatchBasic()` to iterate from `1` to `NUMDETECTEDGRASPS` and call `ExecutePickAndPlace` for each valid grasp.
 *   **Gripper Logic:** Adapt `GripperOpen()` and `GripperClose()` for your specific hardware.
 *   **Error Handling:** Enhance error handling as needed for your application.
 *   **Motion Parameters:** Adjust velocities, accelerations, and approximation parameters in the PTP and LIN motion commands for smoother and safer operation.
-*   **Gripper ID to Opening Mapping:** Modify the `IF STRCOMP(...)` block in the main loop to match the `gripper_id` strings returned by your CADMatch setup and set appropriate `targetOpening` values.
-*   **Grasp ID to Place Pose Mapping:** Modify the `IF STRCOMP(...)` block related to `RECEIVED_GRASP_ID[]` to match the grasp IDs returned by your vision system and ensure corresponding `PLACEPOSE1`, `PLACEPOSE2`, etc., are defined in the `.dat` file and taught. 
+*   **Gripper with variable opening, placing in a fixed orientation:** Do not derive the gripper opening or the place pose from the gripper or grasp name. CADMatch returns the opening per grasp (`stroke_per_finger_approach_mm`, `stroke_per_finger_grasp_mm`) and the object pose per grasp. The [OrientedPlacingActuatedGripper](../OrientedPlacingActuatedGripper/README_EN.md) example uses both. 
