@@ -10,7 +10,7 @@ These examples are based on KUKA's EthernetKRL technology package. Official docu
 * **CADMatch**: CAD-based object detection
   * **Basic**: Detection and pick-and-place operations
   * **2_Step_LC**: Detects the load carrier first, then runs CADMatch with the exact load carrier pose
-  * **OrientedPlacing**: Places all objects on a stack in the same orientation, independent of the grasp used
+  * **OrientedPlacing**: Places all objects at one pose in the same orientation, independent of the grasp used
   * **TeachGrasps**: Teaches grasp poses on a CADMatch template with the robot and gripper
 * **ItemPick**: Demonstrates continuous bin-picking for bags. Program loops until bin is empty, detecting items and trying available grasp poses for each detection
 * **BoxPick**: Bin-picking of rectangular items with a suction gripper

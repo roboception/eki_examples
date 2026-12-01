@@ -4,75 +4,38 @@ DEF OrientedPlacing()
    ;------------------------------------------------------------------------
    ; CADMatch Oriented Placing Example for Roboception rc_visard/rc_cube
    ;
-   ; This program picks objects from a bin and places them on a stack, all in
-   ; the SAME object orientation, no matter how they were lying in the bin.
+   ; Picks objects from a bin and places them at ONE fixed place pose in the
+   ; SAME object orientation, no matter how they were lying in the bin.
    ;
-   ; IMPORTANT SETUP INSTRUCTIONS:
-   ; 1. Requires the rc_cadmatch-detect_object_extended service (newer rc_cube
-   ;    firmware). Only this service returns the match (object) pose per grasp.
-   ; 2. The service names MUST match exactly with your EKI XML configuration files
-   ; 3. Modify only the parameters in this section before running the program
-   ; 4. Teach STARTPOSE and OVER_BIN_POSE, and set F_STACK_START_POSE and
-   ;    F_STACK_OFFSET in the .dat file
-   ; 5. Define the GripperClose() and GripperOpen() functions for your specific gripper
+   ; PRINCIPLE
+   ; - detect_object_extended returns per grasp the gripper pose and the pose
+   ;   of the object (match) it belongs to.
+   ; - Match-in-hand: F_MATCH_IN_HAND = INV_POS(grasp) : match
+   ; - Gripper pose for placing: F_PLACE_POSE : INV_POS(F_MATCH_IN_HAND),
+   ;   which puts the object exactly onto F_PLACE_POSE.
+   ; - INVERSE() checks that pose with the pick axes as reference (no flip).
+   ;   The first grasp with a reachable place pose is picked and placed.
+   ; - No reachable grasp: the first grasp is picked and dropped at OVER_BIN_POSE.
+   ; - Gripper width: opening = 2 * stroke_per_finger_approach_mm of the grasp,
+   ;   expected grasp width = 2 * stroke_per_finger_grasp_mm.
    ;
-   ; HOW THE PROGRAM WORKS:
-   ; - F_STACK_START_POSE is the pose of the OBJECT (not the gripper) for the
-   ;   first stack place. Each further object is placed F_STACK_OFFSET further.
-   ; - For each detected grasp the program computes the object pose in the
-   ;   gripper (match-in-hand) and from it the gripper pose that puts the
-   ;   object exactly onto the next stack pose.
-   ; - INVERSE() checks whether the robot can reach that gripper pose. The pick
-   ;   axis configuration is used as reference, so the robot does not flip.
-   ; - The first grasp with a reachable stack pose is picked and placed.
-   ; - If no grasp allows a reachable stack pose, the object of the first grasp
-   ;   is dropped at OVER_BIN_POSE instead (e.g. into a rework bin).
-   ; - The loop ends when no more objects are detected or MAX_STACK_ITEMS is reached.
+   ; SETUP
+   ; 1. Requires rc_cadmatch-detect_object_extended (newer rc_cube firmware).
+   ; 2. Service names must match your EKI XML files; adapt Configure().
+   ; 3. Teach STARTPOSE and OVER_BIN_POSE, set F_PLACE_POSE in the .dat file.
+   ; 4. Implement GripperOpen() and GripperClose() for your gripper.
    ;------------------------------------------------------------------------
-   DECL INT MAX_DETECTION_RETRIES
-   DECL INT RETRY_COUNT
    DECL INT j
+   DECL INT iGrasp               ; Grasp that is used
    DECL BOOL bFoundReachable
    DECL INT ERR_STAT
    DECL E6AXIS AXIS_PICK
    DECL E6AXIS AXIS_PLACE
-   DECL FRAME F_TARGET_MATCH_POSE
-   DECL FRAME F_TARGET_GRASP_POSE
    DECL FRAME F_MATCH_IN_HAND
-   DECL CHAR tempMsg[120]       ; Temporary buffer for constructing messages
-   DECL STATE_T State           ; State variable for SWRITE
-   DECL INT Offset              ; Offset variable for SWRITE
+   DECL FRAME F_TARGET_GRASP_POSE
+   DECL REAL approachOpening     ; mm
+   DECL REAL graspWidth          ; mm
 
-   ; Service name - same as the EKI service name
-   ; TODO: Change this to the correct service name - could be "sensor_a_pipeline_1_rc_cadmatch-detect_object_extended"
-   serviceNameDetect[] = "rc_cadmatch-detect_object_extended"
-   serviceNameStart[] = "rc_cadmatch-start"
-   serviceNameStop[] = "rc_cadmatch-stop"
-
-   ; Detection configuration parameters
-   TEMPLATE_ID[] = "template_name"         ; CAD template to match
-   POSE_FRAME[] = "external"               ; Reference frame for poses
-   LOAD_CARRIER_ID[] = " "                 ; Load carrier ID (Whitespace " " = none)
-   ROI_ID[] = " "                          ; Region of interest ID
-
-   ; Collision checking parameters - deactivate all to disable collision checking
-   GRIPPER_ID[] = " "                      ; Gripper ID for collision checking
-   ; Pre-grasp offset for collision checking (in meters) - negative values normally desired
-   PRE_GRASP_OFFSET_X = 0.0                 ; X offset - set to 0 to disable
-   PRE_GRASP_OFFSET_Y = 0.0                 ; Y offset - set to 0 to disable
-   PRE_GRASP_OFFSET_Z = -0.2                ; Z offset - set to 0 to disable
-
-   ; Motion parameters (in millimeters)
-   MOT_PRE_GRASP_Z_OFFSET = -200        ; Offset along the gripper Z axis for the pre-grasp position
-   MOT_PRE_PLACE_Z_OFFSET = 100         ; Height above the place position (base Z) for the pre-place position
-
-   ; Detection retry configuration
-   MAX_DETECTION_RETRIES = 3        ; Maximum number of detection attempts
-
-   ; Gripper configuration
-   defaultOpening = 30.0           ; Set your default gripper opening here
-
-   ; Initialize robot and set up interrupts
    ;FOLD INI
       ;FOLD BASISTECH INI
          GLOBAL INTERRUPT DECL 3 WHEN $STOPMESS==TRUE DO IR_STOPM()
@@ -81,118 +44,124 @@ DEF OrientedPlacing()
       ;ENDFOLD (BASISTECH INI)
    ;ENDFOLD (INI)
 
+   Configure()
    GripperInit()
 
-   ; Initialize message received interrupt for EKI communication
+   ; Message received interrupt for EKI communication
    INTERRUPT DECL 89 WHEN $FLAG[998] DO RC_NOTIFYRECEIVED(1, 998)
    INTERRUPT ON 89
 
-   ; Move robot to home position and open gripper
    GripperOpen(defaultOpening)
    MoveToStartPosition()
+   StartServices()
 
-   ; Initialize and open all EKI services once at program start
-   RC_EKI_INIT_OPEN(serviceNameStart[])
-   RC_EKI_INIT_OPEN(serviceNameStop[])
-   RC_EKI_INIT_OPEN(serviceNameDetect[])
-
-   RC_START(serviceNameStart[])
-
-   STACK_COUNT = 0
-
-   ; Main detection and pick-and-place loop
    LOOP
+      ; 1. Detect
       ResetDetectedGrasps()
-
-      ; Attempt detection with retries
-      FOR RETRY_COUNT = 1 TO MAX_DETECTION_RETRIES
-         PerformDetection(serviceNameDetect[], TEMPLATE_ID[], POSE_FRAME[], LOAD_CARRIER_ID[], ROI_ID[], GRIPPER_ID[], PRE_GRASP_OFFSET_X, PRE_GRASP_OFFSET_Y, PRE_GRASP_OFFSET_Z)
-
-         IF DetectionSuccessful() THEN
-            EXIT
-         ENDIF
-
-         IF RETRY_COUNT < MAX_DETECTION_RETRIES THEN
-            Offset = 0 ; Reset SWRITE offset
-            SWRITE(tempMsg[], State, Offset, "Detection failed (Attempt %d/%d): %s Retrying...", RETRY_COUNT, MAX_DETECTION_RETRIES, RETURNCODE.MSG[])
-            RC_SETMSG(tempMsg[])
-            WAIT SEC 1.0  ; Brief delay between retries
-         ENDIF
-      ENDFOR
-
+      PerformDetection(serviceNameDetect[], TEMPLATE_ID[], POSE_FRAME[], LOAD_CARRIER_ID[], ROI_ID[], GRIPPER_ID[], PRE_GRASP_OFFSET_Z)
       IF NOT DetectionSuccessful() THEN
          HandleDetectionFailure()
-         EXIT  ; Exit main loop if detection fails after all retries
+         EXIT
       ENDIF
 
-      ; Object pose for the next stack place
-      F_TARGET_MATCH_POSE = F_STACK_START_POSE
-      F_TARGET_MATCH_POSE.X = F_STACK_START_POSE.X + (STACK_COUNT * F_STACK_OFFSET.X)
-      F_TARGET_MATCH_POSE.Y = F_STACK_START_POSE.Y + (STACK_COUNT * F_STACK_OFFSET.Y)
-      F_TARGET_MATCH_POSE.Z = F_STACK_START_POSE.Z + (STACK_COUNT * F_STACK_OFFSET.Z)
-
-      ; Find the first grasp that allows a reachable stack place
+      ; 2. For each grasp: gripper pose that puts the object onto F_PLACE_POSE,
+      ;    and is it reachable? Take the first grasp that is.
+      iGrasp = 1
       bFoundReachable = FALSE
       FOR j = 1 TO NUMDETECTEDGRASPS
-         IF j > MAX_GRASP_CHECKS THEN
-            EXIT
-         ENDIF
-
-         ; Axis configuration at the pick, used as reference for the place
          ERR_STAT = 0
          AXIS_PICK = INVERSE(DETECTEDGRASPS[j], $AXIS_ACT, ERR_STAT)
-
          IF ERR_STAT == 0 THEN
-            ; Object pose relative to the gripper for this grasp, and the
-            ; gripper pose that puts the object onto the stack pose
             F_MATCH_IN_HAND = INV_POS(DETECTEDGRASPS[j]) : DETECTEDMATCHES[j]
-            F_TARGET_GRASP_POSE = F_TARGET_MATCH_POSE : INV_POS(F_MATCH_IN_HAND)
-
+            F_TARGET_GRASP_POSE = F_PLACE_POSE : INV_POS(F_MATCH_IN_HAND)
             IF IsPoseReachable(F_TARGET_GRASP_POSE, AXIS_PLACE, AXIS_PICK) THEN
-               Offset = 0
-               SWRITE(tempMsg[], State, Offset, "Grasp %d: placing on stack (item %d)", j, STACK_COUNT + 1)
-               RC_SETMSG(tempMsg[])
-               ExecutePickAndPlace(DETECTEDGRASPS[j], AXIS_PLACE, MOT_PRE_GRASP_Z_OFFSET, MOT_PRE_PLACE_Z_OFFSET, defaultOpening)
-               STACK_COUNT = STACK_COUNT + 1
+               iGrasp = j
                bFoundReachable = TRUE
                EXIT
             ENDIF
          ENDIF
       ENDFOR
 
-      ; Fallback: no grasp allows the stack orientation, drop the object
-      IF NOT bFoundReachable THEN
-         RC_SETMSG("Stack pose not reachable with any grasp - dropping object")
-         PickAndDrop(DETECTEDGRASPS[1], OVER_BIN_POSE, MOT_PRE_GRASP_Z_OFFSET, defaultOpening)
+      ; 3. Gripper width of the used grasp (without strokes: default opening, width 0)
+      approachOpening = defaultOpening
+      IF DETECTED_STROKE_APPROACH[iGrasp] > 0.0 THEN
+         approachOpening = 2.0 * DETECTED_STROKE_APPROACH[iGrasp]
       ENDIF
+      graspWidth = 2.0 * DETECTED_STROKE_GRASP[iGrasp]
 
-      IF (MAX_STACK_ITEMS > 0) AND (STACK_COUNT >= MAX_STACK_ITEMS) THEN
-         RC_SETMSG("Stack is full")
-         EXIT
+      ; 4. Pick and place, or drop the object of the first grasp
+      IF bFoundReachable THEN
+         PickAndPlace(DETECTEDGRASPS[iGrasp], AXIS_PLACE, MOT_PRE_GRASP_Z_OFFSET, MOT_PRE_PLACE_Z_OFFSET, approachOpening, graspWidth)
+      ELSE
+         RC_SETMSG("Place pose not reachable with any grasp - dropping object")
+         PickAndDrop(DETECTEDGRASPS[iGrasp], OVER_BIN_POSE, MOT_PRE_GRASP_Z_OFFSET, approachOpening, graspWidth)
       ENDIF
    ENDLOOP
 
-   ; Clean up and stop the services once at program end
    MoveToStartPosition()
+   StopServices()
+END
+
+DEF Configure()
+   ; Sets the parameters of this program (all are globals declared in the .dat).
+   ; Adapt the values marked TODO to your setup.
+
+   ; Service names - same as the EKI service names
+   ; TODO: could be e.g. "sensor_a_pipeline_1_rc_cadmatch-detect_object_extended"
+   serviceNameDetect[] = "rc_cadmatch-detect_object_extended"
+   serviceNameStart[] = "rc_cadmatch-start"
+   serviceNameStop[] = "rc_cadmatch-stop"
+
+   ; Detection
+   TEMPLATE_ID[] = "template_name"         ; TODO: CAD template with grasps to match
+   POSE_FRAME[] = "external"               ; Reference frame for poses
+   LOAD_CARRIER_ID[] = " "                 ; Load carrier ID (Whitespace " " = none)
+   ROI_ID[] = " "                          ; Region of interest ID
+
+   ; Collision checking - set GRIPPER_ID to " " to disable
+   GRIPPER_ID[] = " "                      ; Gripper ID for collision checking
+   PRE_GRASP_OFFSET_Z = -0.2               ; Pre-grasp offset (m, negative = before the grasp), 0 = off
+
+   ; Motion (mm)
+   MOT_PRE_GRASP_Z_OFFSET = -200           ; Pre-grasp: along the gripper Z axis
+   MOT_PRE_PLACE_Z_OFFSET = 100            ; Pre-place: height above the place pose (base Z)
+
+   ; Gripper
+   defaultOpening = 30.0                   ; Opening (mm) if the grasp has no stroke values
+END
+
+DEF StartServices()
+   ; Opens the EKI connections of the three services and starts the CADMatch
+   ; node on the rc_cube. Uses the service names set in Configure().
+   RC_EKI_INIT_OPEN(serviceNameStart[])
+   RC_EKI_INIT_OPEN(serviceNameStop[])
+   RC_EKI_INIT_OPEN(serviceNameDetect[])
+   RC_START(serviceNameStart[])
+END
+
+DEF StopServices()
+   ; Stops the CADMatch node on the rc_cube and closes and clears the EKI connections.
    RC_STOP(serviceNameStop[])
    RC_EKI_CLOSE_CLEAR(serviceNameDetect[])
    RC_EKI_CLOSE_CLEAR(serviceNameStart[])
    RC_EKI_CLOSE_CLEAR(serviceNameStop[])
 END
 
-DEF ExecutePickAndPlace(GRASPPOSE:IN, PLACEAXIS:IN, MOT_PRE_GRASP_Z_OFFSET:IN, MOT_PRE_PLACE_Z_OFFSET:IN, targetOpening:IN)
-   ; Picks the object and places it with the precomputed axis configuration
+DEF PickAndPlace(GRASPPOSE:IN, PLACEAXIS:IN, MOT_PRE_GRASP_Z_OFFSET:IN, MOT_PRE_PLACE_Z_OFFSET:IN, approachOpening:IN, graspWidth:IN)
+   ; Picks the object with the given grasp and places it with the precomputed
+   ; axis configuration, then returns to STARTPOSE. Moves the robot, opens and
+   ; closes the gripper.
    ;
-   ; @param GRASPPOSE: Target pose for grasping the object
+   ; @param GRASPPOSE: Gripper pose for grasping (base frame)
    ; @param PLACEAXIS: Axis configuration of the place pose (from IsPoseReachable)
-   ; @param MOT_PRE_GRASP_Z_OFFSET: Offset (mm) along the gripper Z axis for the pre-grasp position
-   ; @param MOT_PRE_PLACE_Z_OFFSET: Height (mm) above the place pose for the pre-place position
-   ; @param targetOpening: Gripper opening for release
-
+   ; @param MOT_PRE_GRASP_Z_OFFSET: Offset (mm) along the gripper Z axis for the pre-grasp pose
+   ; @param MOT_PRE_PLACE_Z_OFFSET: Height (mm) above the place pose for the pre-place pose
+   ; @param approachOpening: Gripper opening (mm) before grasping and for release
+   ; @param graspWidth: Expected gripper opening (mm) when holding the object, 0 = unknown
    DECL FRAME GRASPPOSE
    DECL E6AXIS PLACEAXIS
    DECL REAL MOT_PRE_GRASP_Z_OFFSET, MOT_PRE_PLACE_Z_OFFSET
-   DECL REAL targetOpening
+   DECL REAL approachOpening, graspWidth
 
    ; Internal pose calculations
    DECL FRAME PREGRASPPOSE
@@ -200,110 +169,87 @@ DEF ExecutePickAndPlace(GRASPPOSE:IN, PLACEAXIS:IN, MOT_PRE_GRASP_Z_OFFSET:IN, M
    DECL FRAME F_OFFSET
    DECL INT ERR_STAT
 
-   ; Calculate pre-grasp pose using frame offset
+   ; Pre-grasp pose: offset along the gripper Z axis
    F_OFFSET = $NULLFRAME
    F_OFFSET.Z = MOT_PRE_GRASP_Z_OFFSET
    PREGRASPPOSE = GRASPPOSE:F_OFFSET
 
-   ; Calculate pre-place pose above the place pose
+   ; Pre-place pose: above the place pose
    ERR_STAT = 0
    PLACEPOSE = FORWARD(PLACEAXIS, ERR_STAT)
    PREPLACEPOSE = PLACEPOSE
    PREPLACEPOSE.Z = PLACEPOSE.Z + MOT_PRE_PLACE_Z_OFFSET
 
-   ; Move to pre-grasp position
+   ; Approach, open to the width of this grasp, grasp
    SPTP PREGRASPPOSE WITH $VEL_AXIS[1] = SVEL_JOINT(rptpVelocityStd), $TOOL = STOOL2(fDatDefault), $BASE = SBASE(fDatDefault.BASE_NO), $IPO_MODE = SIPO_MODE(fDatDefault.IPO_FRAME), $LOAD = SLOAD(fDatDefault.TOOL_NO), $ACC_AXIS[1] = SACC_JOINT(pDatDefault), $APO = SAPO_PTP(pDatDefault), $GEAR_JERK[1] = SGEAR_JERK(pDatDefault)
-
-   ; Move to grasp position
+   GripperOpen(approachOpening)
    SLIN GRASPPOSE WITH $VEL = SVEL_CP(rlinVelocitySlow, , lDatDefault), $TOOL = STOOL2(fDatDefault), $BASE = SBASE(fDatDefault.BASE_NO)
-
-   ; Activate gripper
-   GripperClose()
-
-   ; Add a small wait if needed for gripper to physically close
-   WAIT SEC 0.5 ; Adjust timing as needed
-
-   ; Optional: Add grasp check logic here if available for your gripper
-
-   ; Move back to pre-grasp position
+   GripperClose(graspWidth)
    SLIN PREGRASPPOSE WITH $VEL = SVEL_CP(rlinVelocityStd, , lDatDefault), $TOOL = STOOL2(fDatDefault), $BASE = SBASE(fDatDefault.BASE_NO)
 
-   ; Move to pre-place position
+   ; Place and release (only as wide as needed, so the fingers do not hit neighbours)
    SPTP PREPLACEPOSE WITH $VEL_AXIS[1] = SVEL_JOINT(rptpVelocityStd), $TOOL = STOOL2(fDatDefault), $BASE = SBASE(fDatDefault.BASE_NO), $IPO_MODE = SIPO_MODE(fDatDefault.IPO_FRAME), $LOAD = SLOAD(fDatDefault.TOOL_NO), $ACC_AXIS[1] = SACC_JOINT(pDatDefault), $APO = SAPO_PTP(pDatDefault), $GEAR_JERK[1] = SGEAR_JERK(pDatDefault)
-
-   ; Move down to place position
    SLIN PLACEPOSE WITH $VEL = SVEL_CP(rlinVelocitySlow, , lDatDefault), $TOOL = STOOL2(fDatDefault), $BASE = SBASE(fDatDefault.BASE_NO)
-
-   ; Release object
-   GripperOpen(targetOpening)
-
-   ; Add a small wait if needed for gripper to physically open
-   WAIT SEC 0.5 ; Adjust timing as needed
-
-   ; Move back to pre-place position
+   GripperOpen(approachOpening)
    SLIN PREPLACEPOSE WITH $VEL = SVEL_CP(rlinVelocityStd, , lDatDefault), $TOOL = STOOL2(fDatDefault), $BASE = SBASE(fDatDefault.BASE_NO)
 
-   ; Return to home position
    MoveToStartPosition()
 END
 
-DEF PickAndDrop(GRASPPOSE:IN, DROPPOSE:IN, MOT_PRE_GRASP_Z_OFFSET:IN, targetOpening:IN)
-   ; Picks the object and drops it at a taught pose, without oriented placing
+DEF PickAndDrop(GRASPPOSE:IN, DROPPOSE:IN, MOT_PRE_GRASP_Z_OFFSET:IN, approachOpening:IN, graspWidth:IN)
+   ; Picks the object with the given grasp and drops it at a taught pose
+   ; (no oriented placing), then returns to STARTPOSE. Moves the robot, opens
+   ; and closes the gripper.
    ;
-   ; @param GRASPPOSE: Target pose for grasping the object
+   ; @param GRASPPOSE: Gripper pose for grasping (base frame)
    ; @param DROPPOSE: Taught pose where the object is released
-   ; @param MOT_PRE_GRASP_Z_OFFSET: Offset (mm) along the gripper Z axis for the pre-grasp position
-   ; @param targetOpening: Gripper opening for release
-
+   ; @param MOT_PRE_GRASP_Z_OFFSET: Offset (mm) along the gripper Z axis for the pre-grasp pose
+   ; @param approachOpening: Gripper opening (mm) before grasping and for release
+   ; @param graspWidth: Expected gripper opening (mm) when holding the object, 0 = unknown
    DECL FRAME GRASPPOSE
    DECL E6POS DROPPOSE
    DECL REAL MOT_PRE_GRASP_Z_OFFSET
-   DECL REAL targetOpening
+   DECL REAL approachOpening, graspWidth
 
    ; Internal pose calculations
    DECL FRAME PREGRASPPOSE
    DECL FRAME F_OFFSET
 
-   ; Calculate pre-grasp pose using frame offset
+   ; Pre-grasp pose: offset along the gripper Z axis
    F_OFFSET = $NULLFRAME
    F_OFFSET.Z = MOT_PRE_GRASP_Z_OFFSET
    PREGRASPPOSE = GRASPPOSE:F_OFFSET
 
-   ; Move to pre-grasp position
+   ; Approach, open to the width of this grasp, grasp
    SPTP PREGRASPPOSE WITH $VEL_AXIS[1] = SVEL_JOINT(rptpVelocityStd), $TOOL = STOOL2(fDatDefault), $BASE = SBASE(fDatDefault.BASE_NO), $IPO_MODE = SIPO_MODE(fDatDefault.IPO_FRAME), $LOAD = SLOAD(fDatDefault.TOOL_NO), $ACC_AXIS[1] = SACC_JOINT(pDatDefault), $APO = SAPO_PTP(pDatDefault), $GEAR_JERK[1] = SGEAR_JERK(pDatDefault)
-
-   ; Move to grasp position
+   GripperOpen(approachOpening)
    SLIN GRASPPOSE WITH $VEL = SVEL_CP(rlinVelocitySlow, , lDatDefault), $TOOL = STOOL2(fDatDefault), $BASE = SBASE(fDatDefault.BASE_NO)
-
-   ; Activate gripper
-   GripperClose()
-   WAIT SEC 0.5 ; Adjust timing as needed
-
-   ; Move back to pre-grasp position
+   GripperClose(graspWidth)
    SLIN PREGRASPPOSE WITH $VEL = SVEL_CP(rlinVelocityStd, , lDatDefault), $TOOL = STOOL2(fDatDefault), $BASE = SBASE(fDatDefault.BASE_NO)
 
-   ; Move to drop position and release
+   ; Drop
    SPTP DROPPOSE WITH $VEL_AXIS[1] = SVEL_JOINT(rptpVelocityStd), $TOOL = STOOL2(fDatDefault), $BASE = SBASE(fDatDefault.BASE_NO), $IPO_MODE = SIPO_MODE(fDatDefault.IPO_FRAME), $LOAD = SLOAD(fDatDefault.TOOL_NO), $ACC_AXIS[1] = SACC_JOINT(pDatDefault), $APO = SAPO_PTP(pDatDefault), $GEAR_JERK[1] = SGEAR_JERK(pDatDefault)
-   GripperOpen(targetOpening)
-   WAIT SEC 0.5 ; Adjust timing as needed
+   GripperOpen(approachOpening)
 
-   ; Return to home position
    MoveToStartPosition()
 END
 
 ; ---- Helper Functions ----
 DEF MoveToStartPosition()
+   ; PTP move to the taught STARTPOSE (from where the camera sees the bin) at full speed.
    ;FOLD SPTP STARTPOSE Vel=100 % DEFAULT
       SPTP STARTPOSE WITH $VEL_AXIS[1]= SVEL_JOINT(100), $TOOL= STOOL2(fDatDefault), $BASE= SBASE(fDatDefault.BASE_NO), $IPO_MODE= SIPO_MODE(fDatDefault.IPO_FRAME), $LOAD= SLOAD(fDatDefault.TOOL_NO), $ACC_AXIS[1]= SACC_JOINT(PDEFAULT), $GEAR_JERK[1]= SGEAR_JERK(PDEFAULT)
    ;ENDFOLD
 END
 
 DEFFCT BOOL IsPoseReachable(TargetPose:IN, ResultAxis:OUT, ReferenceAxis:IN)
-   ; Checks with INVERSE() whether the robot can reach TargetPose
+   ; Checks with INVERSE() whether the robot can reach a pose (axis limits,
+   ; singularities; no collision check). No side effects.
    ;
-   ; @param TargetPose: Gripper pose to check
-   ; @param ResultAxis: Axis configuration for TargetPose (valid if TRUE is returned)
+   ; @param TargetPose: Gripper pose to check (base frame)
+   ; @param ResultAxis: Axis configuration for TargetPose (valid only if TRUE is returned)
    ; @param ReferenceAxis: Start configuration, keeps the solution close to it
+   ; @return TRUE if TargetPose is reachable
    DECL FRAME TargetPose
    DECL E6AXIS ResultAxis
    DECL E6AXIS ReferenceAxis
@@ -318,44 +264,69 @@ DEFFCT BOOL IsPoseReachable(TargetPose:IN, ResultAxis:OUT, ReferenceAxis:IN)
    RETURN FALSE
 ENDFCT
 
+; ---- Gripper functions ----
+; Replace the bodies with the commands of your gripper. The widths are the
+; distance between the fingers in mm, as defined by the stroke values of the
+; grasps in the CADMatch template.
+
 ;FOLD GripperInit
 DEF GripperInit()
-   ; Initialize gripper hardware here
+   ; Initializes the gripper hardware (reset, reference run, ...). Called once at program start.
    RC_SETMSG("Gripper: Initializing...")
 END
 ;ENDFOLD (GripperInit)
 
-;FOLD GripperClose
-DEF GripperClose()
-   ; Implement gripper closing logic here
-   RC_SETMSG("Gripper closing")
-   ; Example: SetOutput(GripperCloseSignal, TRUE)
-   ; Example: SetOutput(GripperOpenSignal, FALSE)
-   WAIT SEC 0.1 ; Add delay if needed
-END
-;ENDFOLD (GripperClose)
-
 ;FOLD GripperOpen
 DEF GripperOpen(targetOpening:IN)
-   ; Implement gripper opening logic here, using the targetOpening value
+   ; Moves the fingers to targetOpening and waits until they are there.
+   ;
+   ; @param targetOpening: Distance between the fingers (mm)
    DECL REAL targetOpening
    DECL KrlMsgPar_T params[1]
 
-   ; Setup parameter for message
    params[1] = {par_type #VALUE, par_real 0}
    params[1].par_real = targetOpening
+   RC_SETMSG_PARAM("Gripper opening to %1 mm", params[])
 
-   RC_SETMSG_PARAM("Gripper opening to %1", params[])
-   ; Example: SetAnalogOutput(GripperPositionSignal, targetOpening)
-   ; Example: SetOutput(GripperCloseSignal, FALSE)
-   ; Example: SetOutput(GripperOpenSignal, TRUE)
-   WAIT SEC 0.1 ; Add delay if needed
+   ; Example (position-controlled gripper): MyGripperMoveToPos(targetOpening)
+   ; Example (analog output): $ANOUT[1] = targetOpening / MAX_OPENING
+   WAIT SEC 0.5 ; Remove when your gripper command waits for the motion
 END
 ;ENDFOLD (GripperOpen)
 
+;FOLD GripperClose
+DEF GripperClose(expectedWidth:IN)
+   ; Closes the fingers on the object and waits until they stop.
+   ;
+   ; @param expectedWidth: Distance between the fingers (mm) where they touch the
+   ;        object for this grasp, 0 = unknown. A force-controlled gripper simply
+   ;        grips with its force; a position-controlled gripper can move a little
+   ;        below expectedWidth.
+   DECL REAL expectedWidth
+
+   RC_SETMSG("Gripper closing")
+
+   ; Example (force-controlled gripper): MyGripperGrip(force)
+   ; Example (position-controlled gripper): MyGripperMoveToPos(expectedWidth - 2.0)
+   ; Example (digital outputs): $OUT[1] = TRUE
+   WAIT SEC 0.5 ; Remove when your gripper command waits for the motion
+END
+;ENDFOLD (GripperClose)
+
 ; ---- Roboception Functions ----
 ;FOLD ROBOCEPTION_FUNCTIONS
-   DEF PerformDetection(serviceNameDetect[]:IN, TEMPLATE_ID[]:IN, POSE_FRAME[]:IN, LOAD_CARRIER_ID[]:IN, ROI_ID[]:IN, GRIPPER_ID[]:IN, PRE_GRASP_OFFSET_X:IN, PRE_GRASP_OFFSET_Y:IN, PRE_GRASP_OFFSET_Z:IN)
+   DEF PerformDetection(serviceNameDetect[]:IN, TEMPLATE_ID[]:IN, POSE_FRAME[]:IN, LOAD_CARRIER_ID[]:IN, ROI_ID[]:IN, GRIPPER_ID[]:IN, PRE_GRASP_OFFSET_Z:IN)
+      ; Sends one detect_object_extended request for the current robot pose and
+      ; reads the result into the globals (see RC_READRESULT). Blocks until the
+      ; response arrived; clears the "req" EKI buffer afterwards.
+      ;
+      ; @param serviceNameDetect: EKI service name of detect_object_extended
+      ; @param TEMPLATE_ID: CADMatch template ID
+      ; @param POSE_FRAME: Reference frame of the returned poses ("camera" or "external")
+      ; @param LOAD_CARRIER_ID: Load carrier ID, " " = none
+      ; @param ROI_ID: Region of interest ID, " " = none
+      ; @param GRIPPER_ID: Gripper ID for collision checking, " " = off
+      ; @param PRE_GRASP_OFFSET_Z: Collision check pre-grasp offset (m, along the grasp Z axis), 0 = off
       DECL CHAR serviceNameDetect[]
       DECL EKI_STATUS RET
       DECL CHAR TEMPLATE_ID[]
@@ -363,60 +334,54 @@ END
       DECL CHAR LOAD_CARRIER_ID[]
       DECL CHAR ROI_ID[]
       DECL CHAR GRIPPER_ID[]
-      DECL REAL PRE_GRASP_OFFSET_X
-      DECL REAL PRE_GRASP_OFFSET_Y
       DECL REAL PRE_GRASP_OFFSET_Z
       DECL E6POS flangePose
-      
+
       flangePose = $POS_ACT_MES : INV_POS($TOOL)
-      
+
       RET = EKI_SetString(serviceNameDetect[], "req/args/template_id", TEMPLATE_ID[])
       RET = EKI_SetString(serviceNameDetect[], "req/args/pose_frame", POSE_FRAME[])
       RET = EKI_SetFrame(serviceNameDetect[], "req/args/robot_pose", flangePose)
-      
+
       IF LOAD_CARRIER_ID[1] <> " " THEN
          RET = EKI_SetString(serviceNameDetect[], "req/args/load_carrier_id", LOAD_CARRIER_ID[])
       ENDIF
-      
+
       IF ROI_ID[1] <> " " THEN
          RET = EKI_SetString(serviceNameDetect[], "req/args/region_of_interest_id", ROI_ID[])
       ENDIF
-      
+
       IF GRIPPER_ID[1] <> " " THEN
          RET = EKI_SetString(serviceNameDetect[], "req/args/collision_detection/@gripper_id", GRIPPER_ID[])
       ENDIF
-      
-      IF PRE_GRASP_OFFSET_X <> 0.0 THEN
-         RET = EKI_SetReal(serviceNameDetect[], "req/args/collision_detection/pre_grasp_offset/@x", PRE_GRASP_OFFSET_X)
-      ENDIF
-      
-      IF PRE_GRASP_OFFSET_Y <> 0.0 THEN
-         RET = EKI_SetReal(serviceNameDetect[], "req/args/collision_detection/pre_grasp_offset/@y", PRE_GRASP_OFFSET_Y)
-      ENDIF
-      
+
       IF PRE_GRASP_OFFSET_Z <> 0.0 THEN
          RET = EKI_SetReal(serviceNameDetect[], "req/args/collision_detection/pre_grasp_offset/@z", PRE_GRASP_OFFSET_Z)
       ENDIF
-      
+
       ; Send request
       RET = EKI_Send(serviceNameDetect[], "req")
-      
+
       ; Wait for response
       RC_WAITFORRESULT(1)
-      
+
       ; Read results
       RC_READRESULT(serviceNameDetect[])
-      
+
       RET = EKI_ClearBuffer(serviceNameDetect[], "req")
    END
-   
+
    DEFFCT BOOL DetectionSuccessful()
+      ; Checks the last detection result (RETURNCODE and DETECTEDGRASPS[1]) and
+      ; shows the number of grasps on the SmartPAD. Reads the globals only.
+      ;
+      ; @return TRUE if the return code is not negative and the first grasp is not a null pose
       DECL KrlMsgPar_T params[1]
-      
+
       IF (RETURNCODE.VALUE < 0) THEN
          RETURN FALSE
       ENDIF
-      
+
       IF CheckDetectedItem(1) THEN
          ; Show number of detected grasps
          params[1] = {par_type #VALUE, par_real 0}
@@ -424,14 +389,19 @@ END
          RC_SETMSG_PARAM("%1 grasps detected", params[])
          RETURN TRUE
       ENDIF
-      
+
       RETURN FALSE
    ENDFCT
-   
+
    DEFFCT BOOL CheckDetectedItem(Index:IN)
+      ; Checks that a detected grasp is not the null pose (all zero = no result)
+      ; and shows the pose of grasp 1 on the SmartPAD.
+      ;
+      ; @param Index: Grasp index (1..32)
+      ; @return TRUE if the grasp holds a pose
       DECL INT Index
       DECL KrlMsgPar_T par[3]
-      
+
       IF (DETECTEDGRASPS[Index].X == 0) AND (DETECTEDGRASPS[Index].Y == 0) AND (DETECTEDGRASPS[Index].Z == 0) AND (DETECTEDGRASPS[Index].A == 0) AND (DETECTEDGRASPS[Index].B == 0) AND (DETECTEDGRASPS[Index].C ==0) THEN
          RETURN FALSE
       ELSE
@@ -446,34 +416,43 @@ END
          RETURN TRUE
       ENDIF
    ENDFCT
-   
+
    DEF HandleDetectionFailure()
+      ; Reports a failed detection and stops the program with HALT. Shows
+      ; "No CADMatch result" if the return code is positive (no object found).
       IF (RETURNCODE.VALUE > 0) THEN
          RC_SETMSG("No CADMatch result")
       ENDIF
       HALT
    END
-   
+
    DEF RC_SETMSG(msg[]:IN)
+      ; Shows a notification on the SmartPAD (max. 80 characters).
+      ;
+      ; @param msg: Message text
       DECL CHAR msg[]
       DECL KrlMsgPar_T params[3]
-      
+
       RC_SETMSG_PARAM(msg[], params[])
    END
-   
+
    DEF RC_SETMSG_PARAM(msg[]:IN, params:OUT)
+      ; Shows a notification with parameters on the SmartPAD (max. 80 characters).
+      ;
+      ; @param msg: Message text; %1..%3 are replaced by params[1..3]
+      ; @param params: Message parameters (KrlMsgPar_T[3])
       DECL CHAR msg[]
       DECL KrlMsgPar_T params[]
-      
+
       DECL KrlMsg_T name
       DECL KrlMsgOpt_T options
       DECL INT Handle, len, count
       DECL EKrlMsgType Type
-      
+
       name={modul[] "rc", nr 1, msg_txt[] " "}
-      
+
       Type=#notify
-      
+
       len=STRLEN(msg[])
       IF len>0 THEN
          IF len>80 THEN
@@ -485,17 +464,21 @@ END
       ELSE
          name.msg_txt[]="parameter msg[] is missing"
       ENDIF
-      
+
       Handle=Set_KrlMsg(Type, name, params[], options)
    END
-   
+
    DEF RC_EKI_INIT_OPEN(configFileName[]:IN)
+      ; Initializes and opens the EKI connection of a service and shows a message.
+      ; Quits the program if EKI reports an error.
+      ;
+      ; @param configFileName: EKI service name (name of the XML config)
       DECL CHAR configFileName[]
       DECL EKI_Status RET
       DECL CHAR msg[120]
       DECL STATE_T State
       DECL INT Offset
-      
+
       RET = EKI_Init(configFileName[])
       WAIT SEC 0
       RET = EKI_Open(configFileName[])
@@ -505,14 +488,17 @@ END
       SWRITE(msg[], State, Offset, "%s initialized and opened", configFileName[])
       RC_SETMSG(msg[])
    END
-      
+
    DEF RC_EKI_CLOSE_CLEAR(configFileName[]:IN)
+      ; Closes the EKI connection of a service and clears its data, then shows a message.
+      ;
+      ; @param configFileName: EKI service name (name of the XML config)
       DECL CHAR configFileName[]
       DECL EKI_Status RET
       DECL CHAR msg[120]
       DECL STATE_T State
       DECL INT Offset
-      
+
       RET = EKI_Close(configFileName[])
       WAIT SEC 0
       RET = EKI_Clear(configFileName[])
@@ -521,55 +507,83 @@ END
       SWRITE(msg[], State, Offset, "%s closed and cleared", configFileName[])
       RC_SETMSG(msg[])
    END
-   
+
    DEF RC_WAITFORRESULT(WaitFlag:IN)
+      ; Waits until the EKI response arrived (flag set by RC_NOTIFYRECEIVED) or the
+      ; EKI connection is lost (RCEkiAliveFlagNo), then resets the flag.
+      ;
+      ; @param WaitFlag: Number of the $FLAG that signals the response
       DECL INT WaitFlag
-      
+
       WAIT FOR $FLAG[WaitFlag] OR NOT $FLAG[RCEkiAliveFlagNo]
       ;Eki-connection has been closed
       IF(NOT $FLAG[RCEkiAliveFlagNo]) THEN
          RC_SETMSG("EKI connection lost")
       ENDIF
-      
+
       $FLAG[WaitFlag] = FALSE
       WAIT SEC 0
    END
-   
+
    DEF RC_NOTIFYRECEIVED(WAITFLAG:IN, EOFRESULFLAG:IN)
+      ; Interrupt routine: signals that an EKI message was received.
+      ; Sets $FLAG[WAITFLAG] and clears $FLAG[EOFRESULFLAG].
+      ;
+      ; @param WAITFLAG: Flag that is set (response available)
+      ; @param EOFRESULFLAG: Flag that is cleared (EKI end-of-result flag)
       DECL INT WAITFLAG
       DECL INT EOFRESULFLAG
-      
+
       $FLAG[EOFRESULFLAG]=FALSE
       $FLAG[WAITFLAG]=TRUE
    END
-   
+
    DEF RC_READRESULT(configFileName[]:IN)
+      ; Reads the detect_object_extended response from the EKI buffer into the
+      ; globals RETURNCODE, NUMDETECTEDGRASPS (at most 32), DETECTEDGRASPS (mm,
+      ; deg), DETECTEDMATCHES, DETECTED_STROKE_APPROACH and DETECTED_STROKE_GRASP
+      ; (mm per finger, 0 = not in the result). The strokes are only read if
+      ; every grasp has them. Clears the "res" EKI buffer afterwards.
+      ;
+      ; @param configFileName: EKI service name of detect_object_extended
       DECL CHAR configFileName[]
       DECL RETURNCODE_T RESULT
       DECL EKI_STATUS RET
       DECL INT j
       DECL FRAME POSE
-      
+      DECL BOOL bStrokeApproach, bStrokeGrasp
+
       POSE = POSE_IDENT
       RESULT={VALUE 0, MSG[] "0"}
-      RECEIVED_GRIPPER_ID[] = "none"
-      RECEIVED_GRASP_ID[] = "none" ; Initialize grasp ID
-      
+
       ;Receive error codes
       RET = EKI_GetInt(configFileName[], "res/return_code/@value", RESULT.VALUE)
       RET = EKI_GetString(configFileName[], "res/return_code/@message", RESULT.MSG[])
       RETURNCODE = RESULT
-      
+
       ; Display error message immediately if there is one
       IF (RESULT.VALUE < 0) THEN
          RC_SETMSG("API Error")
          RC_SETMSG(RESULT.MSG[])
       ENDIF
-      
+
       ;Receive number of detections
       RET = EKI_CheckBuffer(configFileName[], "res/grasps/le/id")
       NUMDETECTEDGRASPS = RET.Buff
-      
+
+      ; Stroke values are only used if every grasp has them; otherwise the
+      ; values could not be assigned to the right grasp
+      RET = EKI_CheckBuffer(configFileName[], "res/grasps/le/stroke_per_finger_approach_mm")
+      bStrokeApproach = (RET.Buff == NUMDETECTEDGRASPS)
+      RET = EKI_CheckBuffer(configFileName[], "res/grasps/le/stroke_per_finger_grasp_mm")
+      bStrokeGrasp = (RET.Buff == NUMDETECTEDGRASPS)
+
+      ; Read at most as many grasps as the arrays hold (DETECTEDGRASPS[32]).
+      ; The rest stays unread and is cleared with the buffer below.
+      IF NUMDETECTEDGRASPS > 32 THEN
+         NUMDETECTEDGRASPS = 32
+      ENDIF
+
       ;Receive frames
       FOR j=1 to NUMDETECTEDGRASPS
          RET = EKI_GetFrame(configFileName[], "res/grasps/le/pose", POSE)
@@ -577,31 +591,28 @@ END
          ; Object pose of the match this grasp belongs to
          RET = EKI_GetFrame(configFileName[], "res/grasps/le/match/pose", POSE)
          DETECTEDMATCHES[j] = POSE
-         ; For the first grasp (j=1), also read its gripper_id and grasp_id
-         IF j == 1 THEN
-            ; Read the gripper_id associated with the first grasp (optional)
-            RET = EKI_CheckBuffer(configFileName[], "res/grasps/le/gripper_id")
-            IF RET.Buff > 0 THEN
-               RET = EKI_GetString(configFileName[], "res/grasps/le/gripper_id", RECEIVED_GRIPPER_ID[])
-            ELSE
-               RECEIVED_GRIPPER_ID[] = "none"
-            ENDIF
-            ; Read the id (grasp_id) associated with the first grasp (optional)
-            RET = EKI_CheckBuffer(configFileName[], "res/grasps/le/id")
-            IF RET.Buff > 0 THEN
-               RET = EKI_GetString(configFileName[], "res/grasps/le/id", RECEIVED_GRASP_ID[])
-            ELSE
-               RECEIVED_GRASP_ID[] = "none"
-            ENDIF
+         ; Gripper strokes of this grasp (only in the result if the grasp in
+         ; the template has stroke values; 0 = not available)
+         DETECTED_STROKE_APPROACH[j] = 0.0
+         IF bStrokeApproach THEN
+            RET = EKI_GetReal(configFileName[], "res/grasps/le/stroke_per_finger_approach_mm", DETECTED_STROKE_APPROACH[j])
+         ENDIF
+         DETECTED_STROKE_GRASP[j] = 0.0
+         IF bStrokeGrasp THEN
+            RET = EKI_GetReal(configFileName[], "res/grasps/le/stroke_per_finger_grasp_mm", DETECTED_STROKE_GRASP[j])
          ENDIF
       ENDFOR
       RET = EKI_ClearBuffer(configFileName[], "res")
    END
-   
+
    DEF RC_START(serviceNameStart[]:IN)
+      ; Starts the CADMatch node on the rc_cube and waits for the response.
+      ; Resets $FLAG[1]; clears the "res" and "req" EKI buffers afterwards.
+      ;
+      ; @param serviceNameStart: EKI service name of rc_cadmatch-start
       DECL CHAR serviceNameStart[]
       DECL EKI_Status RET
-      
+
       $FLAG[1] = FALSE
       RC_SETMSG("Start")
       RET = EKI_Send(serviceNameStart[], "req")
@@ -609,11 +620,15 @@ END
       RET = EKI_ClearBuffer(serviceNameStart[], "res")
       RET = EKI_ClearBuffer(serviceNameStart[], "req")
    END
-   
+
    DEF RC_STOP(serviceNameStop[]:IN)
+      ; Stops the CADMatch node on the rc_cube and waits for the response.
+      ; Resets $FLAG[1]; clears the "res" and "req" EKI buffers afterwards.
+      ;
+      ; @param serviceNameStop: EKI service name of rc_cadmatch-stop
       DECL CHAR serviceNameStop[]
       DECL EKI_Status RET
-      
+
       $FLAG[1] = FALSE
       RC_SETMSG("Stop")
       RET = EKI_Send(serviceNameStop[], "req")
@@ -621,13 +636,18 @@ END
       RET = EKI_ClearBuffer(serviceNameStop[], "res")
       RET = EKI_ClearBuffer(serviceNameStop[], "req")
    END
-   
+
    DEF ResetDetectedGrasps()
+      ; Resets the detection result arrays DETECTEDGRASPS, DETECTEDMATCHES,
+      ; DETECTED_STROKE_APPROACH and DETECTED_STROKE_GRASP (32 entries each), so
+      ; that no old values from a previous detection remain.
       DECL INT I
-      
+
       FOR I = 1 TO 32 STEP 1
          DETECTEDGRASPS[I]=$NULLFRAME
          DETECTEDMATCHES[I]=$NULLFRAME
+         DETECTED_STROKE_APPROACH[I]=0.0
+         DETECTED_STROKE_GRASP[I]=0.0
       ENDFOR
    END
 ;ENDFOLD (ROBOCEPTION_FUNCTIONS)

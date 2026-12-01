@@ -25,10 +25,7 @@ DEFDAT OrientedPlacing
    DECL CHAR POSE_FRAME[32]
    DECL CHAR LOAD_CARRIER_ID[32]
    DECL CHAR ROI_ID[32]
-   DECL CHAR GRIPPER_ID[32] ; Stores the ID of the gripper
-   DECL CHAR RECEIVED_GRASP_ID[32] ; Stores the ID of the received grasp
-   DECL REAL PRE_GRASP_OFFSET_X
-   DECL REAL PRE_GRASP_OFFSET_Y
+   DECL CHAR GRIPPER_ID[64] ; Stores the ID of the gripper
    DECL REAL PRE_GRASP_OFFSET_Z
    DECL REAL MOT_PRE_GRASP_Z_OFFSET
    DECL REAL MOT_PRE_PLACE_Z_OFFSET
@@ -37,17 +34,13 @@ DEFDAT OrientedPlacing
    ; Detection results
    DECL FRAME DETECTEDGRASPS[32]
    DECL FRAME DETECTEDMATCHES[32] ; Object (match) pose belonging to each grasp
-   DECL CHAR RECEIVED_GRIPPER_ID[32]
+   DECL REAL DETECTED_STROKE_APPROACH[32] ; Stroke per finger (mm) before grasping, 0 = not in the result
+   DECL REAL DETECTED_STROKE_GRASP[32] ; Stroke per finger (mm) when holding the object, 0 = not in the result
    DECL INT NUMDETECTEDGRASPS
 
-   ; Stack configuration - set these for your setup
-   ; F_STACK_START_POSE: OBJECT pose (not gripper pose) of the first stack place
-   ; F_STACK_OFFSET: shift between two stack places (only X, Y, Z are used)
-   DECL FRAME F_STACK_START_POSE={X 0.0,Y 0.0,Z 0.0,A 0.0,B 0.0,C 0.0}
-   DECL FRAME F_STACK_OFFSET={X 50.0,Y 0.0,Z 0.0,A 0.0,B 0.0,C 0.0}
-   DECL INT STACK_COUNT=0
-   DECL INT MAX_STACK_ITEMS=0 ; 0 = until no more objects are detected
-   DECL INT MAX_GRASP_CHECKS=5 ; Number of grasps checked for a reachable stack place
+   ; Place configuration - set this for your setup
+   ; F_PLACE_POSE: OBJECT pose (not gripper pose) at the place, in the robot base
+   DECL FRAME F_PLACE_POSE={X 0.0,Y 0.0,Z 0.0,A 0.0,B 0.0,C 0.0}
 
    ; Robot parameters
    DECL REAL rlinVelocityStd=0.25    ; m/s

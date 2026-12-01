@@ -20,8 +20,9 @@ DEF CADMatch()
    ; HOW THE PROGRAM WORKS:
    ; - The program calls the CADMatch detection service which returns an array of possible grasps
    ; - Currently, only the first grasp (index 1) is used for the pick-and-place sequence
-   ; - The program reads the gripper_id associated with the first grasp.
-   ; - Based on the gripper_id, a target opening value is determined.
+   ; - The gripper opens to defaultOpening. For a gripper with variable opening
+   ;   (opening per grasp from the detection result) and for placing objects in a
+   ;   fixed orientation, see the OrientedPlacing example.
    ; - If detection fails, the program will retry up to MAX_DETECTION_RETRIES times
    ; - After successful detection, the robot will:
    ;   a) Move to a pre-grasp position above the detected object
@@ -35,12 +36,10 @@ DEF CADMatch()
    ;------------------------------------------------------------------------
    DECL INT MAX_DETECTION_RETRIES
    DECL INT RETRY_COUNT
-   DECL REAL targetOpening      ; Calculated target opening for the gripper
    DECL REAL defaultOpening     ; Default opening value
    DECL CHAR tempMsg[120]       ; Temporary buffer for constructing messages
    DECL STATE_T State           ; State variable for SWRITE
    DECL INT Offset              ; Offset variable for SWRITE
-   DECL E6POS selectedPlacePose ; Stores the selected place pose
 
    ; Service name - same as the EKI service name
    ; TODO: Change this to the correct service name - could be "sensor_a_pipeline_1_rc_cadmatch-detect_object"
@@ -102,9 +101,6 @@ DEF CADMatch()
 
       ; Reset vision results
       ResetDetectedGrasps()
-      RECEIVED_GRIPPER_ID[] = "none" ; Reset received ID for this cycle
-      RECEIVED_GRASP_ID[] = "none"   ; Reset received grasp ID for this cycle
-      targetOpening = defaultOpening   ; Reset target opening to default
       
       ; Attempt detection with retries
       FOR RETRY_COUNT = 1 TO MAX_DETECTION_RETRIES
@@ -126,50 +122,7 @@ DEF CADMatch()
       ENDFOR
       
       IF DetectionSuccessful() THEN
-         ; --- Gripper ID Logic ---
-         ; Print the received gripper ID
-         Offset = 0 ; Reset offset for SWRITE
-         SWRITE(tempMsg[], State, Offset, "Received Gripper ID: %s", RECEIVED_GRIPPER_ID[])
-         RC_SETMSG(tempMsg[])
-         
-         ; Print the received grasp ID
-         Offset = 0 ; Reset offset for SWRITE
-         SWRITE(tempMsg[], State, Offset, "Received Grasp ID: %s", RECEIVED_GRASP_ID[])
-         RC_SETMSG(tempMsg[])
-         
-         ; Determine target opening based on ID
-         IF STRCOMP(RECEIVED_GRIPPER_ID[], "gripper_a", #NOT_CASE_SENS) THEN
-            targetOpening = 100.0
-            RC_SETMSG("Gripper A identified, setting opening to 100.0")
-         ELSE
-            IF STRCOMP(RECEIVED_GRIPPER_ID[], "gripper_b", #NOT_CASE_SENS) THEN
-               targetOpening = 50.0
-               RC_SETMSG("Gripper B identified, setting opening to 50.0")
-            ELSE
-               ; Handle unknown or default case ("none" or other IDs)
-               targetOpening = defaultOpening ; Use default opening
-               RC_SETMSG("Unknown or default gripper ID, using default opening.")
-            ENDIF
-         ENDIF
-         ; --- End Gripper ID Logic ---
-         
-         ; --- Place Pose Selection Logic based on Grasp ID ---
-         
-         IF STRCOMP(RECEIVED_GRASP_ID[], "grasp_1", #NOT_CASE_SENS) THEN
-            selectedPlacePose = PLACEPOSE1 ; Assumes PLACEPOSE1 is defined in .dat
-            RC_SETMSG("Grasp ID grasp_1 detected, using PLACEPOSE1.")
-         ELSE
-            IF STRCOMP(RECEIVED_GRASP_ID[], "grasp_2", #NOT_CASE_SENS) THEN
-               selectedPlacePose = PLACEPOSE2 ; Assumes PLACEPOSE2 is defined in .dat
-               RC_SETMSG("Grasp ID grasp_2 detected, using PLACEPOSE2.")
-            ELSE
-               selectedPlacePose = PLACEPOSE ; Use original PLACEPOSE as default
-               RC_SETMSG("Unknown or default grasp ID, using default PLACEPOSE.")
-            ENDIF
-         ENDIF
-         ; --- End Place Pose Selection Logic ---
-         
-         ExecutePickAndPlace(DETECTEDGRASPS[1], selectedPlacePose, MOT_PRE_GRASP_Z_OFFSET, MOT_PRE_PLACE_Z_OFFSET, targetOpening)
+         ExecutePickAndPlace(DETECTEDGRASPS[1], PLACEPOSE, MOT_PRE_GRASP_Z_OFFSET, MOT_PRE_PLACE_Z_OFFSET, defaultOpening)
       ELSE
          HandleDetectionFailure()
          EXIT  ; Exit main loop if detection fails after all retries
@@ -500,8 +453,6 @@ END
       
       POSE = POSE_IDENT
       RESULT={VALUE 0, MSG[] "0"}
-      RECEIVED_GRIPPER_ID[] = "none"
-      RECEIVED_GRASP_ID[] = "none" ; Initialize grasp ID
       
       ;Receive error codes
       RET = EKI_GetInt(configFileName[], "res/return_code/@value", RESULT.VALUE)
@@ -522,23 +473,6 @@ END
       FOR j=1 to NUMDETECTEDGRASPS
          RET = EKI_GetFrame(configFileName[], "res/grasps/le/pose", POSE)
          DETECTEDGRASPS[j] = POSE
-         ; For the first grasp (j=1), also read its gripper_id and grasp_id
-         IF j == 1 THEN
-            ; Read the gripper_id associated with the first grasp (optional)
-            RET = EKI_CheckBuffer(configFileName[], "res/grasps/le/gripper_id")
-            IF RET.Buff > 0 THEN
-               RET = EKI_GetString(configFileName[], "res/grasps/le/gripper_id", RECEIVED_GRIPPER_ID[])
-            ELSE
-               RECEIVED_GRIPPER_ID[] = "none"
-            ENDIF
-            ; Read the id (grasp_id) associated with the first grasp (optional)
-            RET = EKI_CheckBuffer(configFileName[], "res/grasps/le/id")
-            IF RET.Buff > 0 THEN
-               RET = EKI_GetString(configFileName[], "res/grasps/le/id", RECEIVED_GRASP_ID[])
-            ELSE
-               RECEIVED_GRASP_ID[] = "none"
-            ENDIF
-         ENDIF
       ENDFOR
       RET = EKI_ClearBuffer(configFileName[], "res")
    END

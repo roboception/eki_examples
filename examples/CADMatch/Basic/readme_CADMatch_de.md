@@ -11,18 +11,15 @@ Das Programm führt folgende Hauptschritte aus:
     1.  Konfiguriert Erkennungsparameter (z.B. Vorlagen-ID, Pose-Referenzsystem, Region of Interest).
     2.  Löst den Objekterkennungsdienst aus.
     3.  Beinhaltet einen Wiederholungsmechanismus, falls die Erkennung fehlschlägt.
-    4.  Wenn ein Objekt erfolgreich erkannt wurde, liest es die Greifinformationen und die zugehörige `gripper_id`.
-    5.  Bestimmt die Zielöffnung des Greifers basierend auf der empfangenen `gripper_id`.
-    6.  Zusätzlich liest es die `grasp_id` für das erkannte Objekt.
-    7.  Wählt eine spezifische `PLACEPOSE` (z.B. `PLACEPOSE1`, `PLACEPOSE2`) basierend auf der `grasp_id` aus.
-    8.  Führt eine Pick-and-Place-Sequenz unter Verwendung der ausgewählten `PLACEPOSE` aus:
+    4.  Wenn ein Objekt erfolgreich erkannt wurde, liest es die Greifposen.
+    5.  Führt eine Pick-and-Place-Sequenz mit dem ersten Greifpunkt und der eingelernten `PLACEPOSE` aus:
         1.  Bewegt sich zu einer Vor-Greif-Position über dem Objekt.
         2.  Bewegt sich zur Greifposition.
-        3.  Schließt den Greifer (unter Verwendung der ermittelten Öffnung).
+        3.  Schließt den Greifer.
         4.  Bewegt sich zu einer Vor-Ablage-Position.
         5.  Bewegt sich zur endgültigen Ablageposition.
-        6.  Öffnet den Greifer.
-    9.  Kehrt zur Startposition zurück und wiederholt den Zyklus.
+        6.  Öffnet den Greifer auf `defaultOpening`.
+    6.  Kehrt zur Startposition zurück und wiederholt den Zyklus.
 4.  Stoppt den CADMatch-Dienst bei Programmbeendigung.
 
 ## 2. Voraussetzungen
@@ -56,22 +53,21 @@ Die folgenden Parameter am Anfang von `CadMatchExample.src` müssen vor dem Ausf
 *   **Konfiguration der Erkennungswiederholung:**
     *   `MAX_DETECTION_RETRIES`: Maximale Anzahl von Erkennungsversuchen, wenn die Erkennung fehlschlägt (z.B. `3`).
 *   **Greiferkonfiguration:**
-    *   `defaultOpening`: Standardöffnungswert für den Greifer (z.B. `100.0`). Dieser wird verwendet, wenn keine spezifische `gripper_id` aus den Erkennungsergebnissen übereinstimmt.
+    *   `defaultOpening`: Standardöffnungswert für den Greifer (z.B. `100.0`). Öffnung beim Ablegen des Objekts.
 
 ## 4. Eingelernte Positionen
 
 Die folgenden Positionen müssen in der zugehörigen `.dat`-Datei (`CadMatchExample.dat`) eingelernt werden:
 
 *   `STARTPOSE`: Die Start-/Heimatposition des Roboters.
-*   `PLACEPOSE`: Die Standard-Zielposition, an der das Objekt abgelegt wird, wenn keine spezifische `grasp_id` übereinstimmt.
-*   `PLACEPOSE1`, `PLACEPOSE2`: Alternative Zielpositionen, ausgewählt basierend auf der `grasp_id` des erkannten Objekts.
+*   `PLACEPOSE`: Die Zielposition, an der das Objekt abgelegt wird.
 
 ## 5. Greifersteuerung
 
 Das Programm verwendet zwei Funktionen zur Greifersteuerung:
 
 *   `GripperClose()`: Implementieren Sie hier die Logik zum Schließen Ihres spezifischen Greifers.
-*   `GripperOpen(targetOpening : REAL)`: Implementieren Sie hier die Logik zum Öffnen Ihres spezifischen Greifers auf den Wert `targetOpening`. Dieser Wert wird basierend auf der vom CADMatch-Modul empfangenen `gripper_id` bestimmt oder verwendet standardmäßig `defaultOpening`.
+*   `GripperOpen(targetOpening : REAL)`: Implementieren Sie hier die Logik zum Öffnen Ihres spezifischen Greifers auf den Wert `targetOpening`. In diesem Beispiel ist er immer `defaultOpening`.
 
 Sie müssen die Beispielzeilen innerhalb dieser Funktionen (z.B. `SetOutput(...)` oder `SetAnalogOutput(...)`) an die Schnittstelle Ihres Greifers anpassen.
 
@@ -81,10 +77,7 @@ Sie müssen die Beispielzeilen innerhalb dieser Funktionen (z.B. `SetOutput(...)
 2.  **Erkennungsschleife:**
     *   Das Programm versucht, Objekte mit `PerformDetection` zu erkennen. Diese Funktion sendet die konfigurierten Parameter (Vorlagen-ID, ROI, Kollisionsparameter, aktuelle Roboterflanschpose) an den `serviceNameDetect` EKI-Dienst.
     *   Schlägt die Erkennung fehl, versucht es bis zu `MAX_DETECTION_RETRIES` Mal erneut und zeigt bei jedem Versuch die Fehlermeldung des Bildverarbeitungssystems an.
-    *   Ist die Erkennung erfolgreich, analysiert `RC_READRESULT` die Antwort. Das Programm konzentriert sich derzeit auf den ersten erkannten Greifpunkt (`DETECTEDGRASPS[1]`). Es liest die mit diesem Greifpunkt verbundene `gripper_id`.
-    *   **Greifer-ID-Logik:** Basierend auf der `RECEIVED_GRIPPER_ID[]` (z.B. "gripper_a", "gripper_b") wird ein `targetOpening`-Wert gesetzt. Ist die ID unbekannt oder "none", wird `defaultOpening` verwendet.
-    *   Die `grasp_id` (z.B. "grasp_1") wird ebenfalls in `RECEIVED_GRASP_ID[]` eingelesen und auf dem KCP ausgegeben.
-    *   **Ablagepositions-Auswahl:** Basierend auf dem Wert von `RECEIVED_GRASP_ID[]` wird eine `selectedPlacePose` ausgewählt (z.B. `PLACEPOSE1` bei "grasp_1", `PLACEPOSE2` bei "grasp_2", ansonsten die Standard-`PLACEPOSE`).
+    *   Ist die Erkennung erfolgreich, analysiert `RC_READRESULT` die Antwort. Das Programm konzentriert sich derzeit auf den ersten erkannten Greifpunkt (`DETECTEDGRASPS[1]`).
 3.  **Pick and Place (`ExecutePickAndPlace`):**
     *   **Vor-Greifen:** Der Roboter bewegt sich zu `PREGRASPPOSE`, die durch Anwenden von `MOT_PRE_GRASP_Z_OFFSET` auf die `Z`-Koordinate der erkannten `GRASPPOSE` berechnet wird.
     *   **Greifen:** Der Roboter bewegt sich linear zur `GRASPPOSE`.
@@ -92,9 +85,7 @@ Sie müssen die Beispielzeilen innerhalb dieser Funktionen (z.B. `SetOutput(...)
     *   **Anheben:** Der Roboter bewegt sich zurück zu `PREGRASPPOSE`.
     *   **Vor-Ablegen:** Der Roboter bewegt sich zu `PREPLACEPOSE`, berechnet durch Anwenden von `MOT_PRE_PLACE_Z_OFFSET` auf die `Z`-Koordinate der eingelernten `PLACEPOSE`.
     *   **Ablegen:** Der Roboter bewegt sich linear zu `PLACEPOSE`.
-    *   **Vor-Ablegen:** Der Roboter bewegt sich zu `PREPLACEPOSE`, berechnet durch Anwenden von `MOT_PRE_PLACE_Z_OFFSET` auf die `Z`-Koordinate der `selectedPlacePose`.
-    *   **Ablegen:** Der Roboter bewegt sich linear zur `selectedPlacePose`.
-    *   **Greifer öffnen:** `GripperOpen(targetOpening)` wird aufgerufen, wobei der ermittelte Öffnungswert verwendet wird.
+    *   **Greifer öffnen:** `GripperOpen(defaultOpening)` wird aufgerufen.
     *   **Zurückziehen:** Der Roboter bewegt sich zurück zu `PREPLACEPOSE`.
     *   **Heimfahrt:** Der Roboter bewegt sich zu `STARTPOSE`.
 4.  **Schleifenfortsetzung:** Das Programm kehrt zum Anfang der Schleife zurück, um eine weitere Erkennung zu versuchen.
@@ -106,5 +97,4 @@ Sie müssen die Beispielzeilen innerhalb dieser Funktionen (z.B. `SetOutput(...)
 *   **Greiferlogik:** Passen Sie `GripperOpen()` und `GripperClose()` für Ihre spezifische Hardware an.
 *   **Fehlerbehandlung:** Verbessern Sie die Fehlerbehandlung bei Bedarf für Ihre Anwendung.
 *   **Bewegungsparameter:** Passen Sie Geschwindigkeiten, Beschleunigungen und Überschleifparameter in den PTP- und LIN-Bewegungsbefehlen für einen reibungsloseren und sichereren Betrieb an.
-*   **Zuordnung von Greifer-ID zu Öffnung:** Ändern Sie den `IF STRCOMP(...)`-Block in der Hauptschleife, um den von Ihrem CADMatch-Setup zurückgegebenen `gripper_id`-Strings zu entsprechen und geeignete `targetOpening`-Werte festzulegen. 
-*   **Zuordnung von Greif-ID zu Ablageposition:** Ändern Sie den `IF STRCOMP(...)`-Block bezüglich `RECEIVED_GRASP_ID[]`, um den von Ihrem Vision-System zurückgegebenen Greif-IDs zu entsprechen und stellen Sie sicher, dass entsprechende `PLACEPOSE1`, `PLACEPOSE2`, etc. in der `.dat`-Datei definiert und eingelernt sind. 
+*   **Greifer mit variabler Öffnung, Ablage in fester Orientierung:** Leiten Sie die Greiferöffnung oder die Ablagepose nicht aus dem Greifer- oder Greifpunktnamen ab. CADMatch liefert die Öffnung je Greifpunkt (`stroke_per_finger_approach_mm`, `stroke_per_finger_grasp_mm`) und die Objektpose je Greifpunkt. Das Beispiel [OrientedPlacing](../OrientedPlacing/README_EN.md) nutzt beides.
