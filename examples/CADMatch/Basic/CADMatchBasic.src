@@ -1,6 +1,6 @@
 &ACCESS RVP
 &PARAM EDITMASK = *
-DEF CADMatch()
+DEF CADMatchBasic()
    ;------------------------------------------------------------------------
    ; CADMatch Example Program for Roboception rc_visard/rc_cube
    ;
@@ -22,7 +22,7 @@ DEF CADMatch()
    ; - Currently, only the first grasp (index 1) is used for the pick-and-place sequence
    ; - The gripper opens to defaultOpening. For a gripper with variable opening
    ;   (opening per grasp from the detection result) and for placing objects in a
-   ;   fixed orientation, see the OrientedPlacing example.
+   ;   fixed orientation, see the OrientedPlacingActuatedGripper example.
    ; - If detection fails, the program will retry up to MAX_DETECTION_RETRIES times
    ; - After successful detection, the robot will:
    ;   a) Move to a pre-grasp position above the detected object

@@ -1,6 +1,6 @@
 &ACCESS RVP
 &PARAM EDITMASK = *
-DEF OrientedPlacing()
+DEF CADMatchOrientedPlace()
    ;------------------------------------------------------------------------
    ; CADMatch Oriented Placing Example for Roboception rc_visard/rc_cube
    ;

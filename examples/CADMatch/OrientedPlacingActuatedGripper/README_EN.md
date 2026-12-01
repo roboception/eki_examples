@@ -1,6 +1,6 @@
-# OrientedPlacing - CADMatch Pick and Place in a Fixed Orientation
+# CADMatchOrientedPlace - Oriented Placing with an Actuated Gripper
 
-`OrientedPlacing` picks objects lying randomly in a bin and places them at **one fixed place pose, always in the same object orientation**, no matter which grasp was used or how the object was lying.
+`CADMatchOrientedPlace` picks objects lying randomly in a bin and places them at **one fixed place pose, always in the same object orientation**, no matter which grasp was used or how the object was lying.
 
 It also drives an **actuated gripper** (e.g. an electric parallel gripper): for each grasp, CADMatch returns how far the fingers must open before grasping and where they touch the object. The program opens to exactly that width, so the fingers fit between neighbouring objects in the bin.
 

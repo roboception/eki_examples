@@ -1,6 +1,6 @@
 &ACCESS RVP
 &PARAM EDITMASK = *
-DEF CADMatch_2_Step_LC()
+DEF CADMatch2StepLC()
    ;------------------------------------------------------------------------
    ; Simplified CADMatch with Load Carrier Detection
    ;
