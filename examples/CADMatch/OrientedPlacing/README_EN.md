@@ -18,12 +18,12 @@ It also drives an **actuated gripper** (e.g. an electric parallel gripper): for 
 1. Detect objects with `detect_object_extended`. For each grasp the program reads the gripper pose and the object pose.
 2. For each grasp, compute the object pose in the gripper (match-in-hand): `INV_POS(grasp) : match`.
 3. From the desired object pose `F_PLACE_POSE`, compute the gripper pose for placing: `F_PLACE_POSE : INV_POS(match_in_hand)`.
-4. Check with `INVERSE()` whether the robot can reach that gripper pose. The axis configuration at the pick is used as reference, so the robot stays in the same configuration and does not flip.
+4. Check with `INVERSE()` whether the robot can reach that gripper pose and the pre-place pose above it. The axis configuration of the grasp is used as reference, so the robot stays in the same configuration and does not flip.
 5. The first grasp with a reachable place pose is picked and placed at `F_PLACE_POSE`.
-6. If no grasp allows a reachable place pose, the object is picked with the first grasp and dropped at `OVER_BIN_POSE` (e.g. a rework bin).
-7. Repeat until no object is detected.
+6. If no grasp allows a reachable place pose, the object is picked with the first grasp the robot can reach and dropped at `OVER_BIN_POSE` (e.g. a rework bin). If the robot cannot reach any grasp, the program stops.
+7. Repeat until no object is detected. Then `HandleDetectionFailure()` shows a message and halts; after you resume, the program ends.
 
-Because the pose of the object in the gripper is known for every grasp, the object ends up on `F_PLACE_POSE` in the same orientation for any grasp. To place on a stack or in a grid, change `F_PLACE_POSE` between cycles.
+Because the pose of the object in the gripper is known for every grasp, the object ends up on `F_PLACE_POSE` in the same orientation for any grasp.
 
 ## Actuated gripper
 
@@ -59,5 +59,5 @@ In the `.dat` file:
 ## Notes
 
 - `INVERSE()` only checks the kinematics (axis limits, singularities). It does not check collisions on the way or at the place pose.
-- The pre-grasp offset is applied along the gripper Z axis; the pre-place offset is a height above the place pose in the base.
+- Offsets, set in `Configure()`: `MOT_PRE_GRASP_Z_OFFSET` (mm) moves the pre-grasp pose along the gripper Z axis; `MOT_PRE_PLACE_Z_OFFSET` (mm) is the height of the pre-place pose above the place pose in the base; `PRE_GRASP_OFFSET_Z` (m, sent to the rc_cube) is the pre-grasp offset used for the collision check. Keep `PRE_GRASP_OFFSET_Z` equal to `MOT_PRE_GRASP_Z_OFFSET` / 1000.
 - The program does not check whether the gripper really holds the object. Add such a check (e.g. the finger position after `GripperClose()`) if your gripper provides one.

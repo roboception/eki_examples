@@ -2,7 +2,7 @@
 
 ## 1. Übersicht
 
-Dieses KUKA KRL-Programm (`CadMatchExample.src`) demonstriert die CAD-basierte Objekterkennung und Pick-and-Place-Operationen mit dem rc_visard oder rc_cube von Roboception unter Verwendung des CADMatch-Softwaremoduls. Der Roboter identifiziert Objekte anhand einer vordefinierten CAD-Vorlage und versucht, sie aufzunehmen und an einem bestimmten Ort abzulegen.
+Dieses KUKA KRL-Programm (`CADMatch.src`) demonstriert die CAD-basierte Objekterkennung und Pick-and-Place-Operationen mit dem rc_visard oder rc_cube von Roboception unter Verwendung des CADMatch-Softwaremoduls. Der Roboter identifiziert Objekte anhand einer vordefinierten CAD-Vorlage und versucht, sie aufzunehmen und an einem bestimmten Ort abzulegen.
 
 Das Programm führt folgende Hauptschritte aus:
 1.  Initialisiert den Roboter und die EKI (EtherNet/KRL Interface) Kommunikation.
@@ -33,7 +33,7 @@ Das Programm führt folgende Hauptschritte aus:
 
 ## 3. Konfigurationsparameter
 
-Die folgenden Parameter am Anfang von `CadMatchExample.src` müssen vor dem Ausführen des Programms konfiguriert werden:
+Die folgenden Parameter am Anfang von `CADMatch.src` müssen vor dem Ausführen des Programms konfiguriert werden:
 
 *   **EKI-Dienstnamen:**
     *   `serviceNameDetect[]`: EKI-Dienstname für die Objekterkennung (z.B. `"rc_cadmatch-detect_object"`).
@@ -57,7 +57,7 @@ Die folgenden Parameter am Anfang von `CadMatchExample.src` müssen vor dem Ausf
 
 ## 4. Eingelernte Positionen
 
-Die folgenden Positionen müssen in der zugehörigen `.dat`-Datei (`CadMatchExample.dat`) eingelernt werden:
+Die folgenden Positionen müssen in der zugehörigen `.dat`-Datei (`CADMatch.dat`) eingelernt werden:
 
 *   `STARTPOSE`: Die Start-/Heimatposition des Roboters.
 *   `PLACEPOSE`: Die Zielposition, an der das Objekt abgelegt wird.
@@ -93,7 +93,7 @@ Sie müssen die Beispielzeilen innerhalb dieser Funktionen (z.B. `SetOutput(...)
 
 ## 7. Anpassung
 
-*   **Mehrere Objekte:** Um mehr als ein erkanntes Objekt pro Zyklus zu verarbeiten, ändern Sie die Schleife in `DEF CadMatchExample()`, um von `1` bis `NUMDETECTEDGRASPS` zu iterieren und `ExecutePickAndPlace` für jeden gültigen Greifpunkt aufzurufen.
+*   **Mehrere Objekte:** Um mehr als ein erkanntes Objekt pro Zyklus zu verarbeiten, ändern Sie die Schleife in `DEF CADMatch()`, um von `1` bis `NUMDETECTEDGRASPS` zu iterieren und `ExecutePickAndPlace` für jeden gültigen Greifpunkt aufzurufen.
 *   **Greiferlogik:** Passen Sie `GripperOpen()` und `GripperClose()` für Ihre spezifische Hardware an.
 *   **Fehlerbehandlung:** Verbessern Sie die Fehlerbehandlung bei Bedarf für Ihre Anwendung.
 *   **Bewegungsparameter:** Passen Sie Geschwindigkeiten, Beschleunigungen und Überschleifparameter in den PTP- und LIN-Bewegungsbefehlen für einen reibungsloseren und sichereren Betrieb an.

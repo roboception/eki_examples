@@ -13,9 +13,11 @@ DEF OrientedPlacing()
    ; - Match-in-hand: F_MATCH_IN_HAND = INV_POS(grasp) : match
    ; - Gripper pose for placing: F_PLACE_POSE : INV_POS(F_MATCH_IN_HAND),
    ;   which puts the object exactly onto F_PLACE_POSE.
-   ; - INVERSE() checks that pose with the pick axes as reference (no flip).
+   ; - INVERSE() checks that pose and the pose above it, starting from the
+   ;   axis configuration of the grasp (so the robot does not flip in between).
    ;   The first grasp with a reachable place pose is picked and placed.
-   ; - No reachable grasp: the first grasp is picked and dropped at OVER_BIN_POSE.
+   ; - No grasp reaches the place pose: the first reachable grasp is picked and
+   ;   the object is dropped at OVER_BIN_POSE. No reachable grasp at all: stop.
    ; - Gripper width: opening = 2 * stroke_per_finger_approach_mm of the grasp,
    ;   expected grasp width = 2 * stroke_per_finger_grasp_mm.
    ;
@@ -27,12 +29,15 @@ DEF OrientedPlacing()
    ;------------------------------------------------------------------------
    DECL INT j
    DECL INT iGrasp               ; Grasp that is used
+   DECL INT iDropGrasp           ; First grasp the robot can reach, 0 = none
    DECL BOOL bFoundReachable
    DECL INT ERR_STAT
    DECL E6AXIS AXIS_PICK
    DECL E6AXIS AXIS_PLACE
+   DECL E6AXIS AXIS_PRE_PLACE
    DECL FRAME F_MATCH_IN_HAND
    DECL FRAME F_TARGET_GRASP_POSE
+   DECL FRAME F_PRE_PLACE
    DECL REAL approachOpening     ; mm
    DECL REAL graspWidth          ; mm
 
@@ -43,6 +48,11 @@ DEF OrientedPlacing()
          BAS(#INITMOV,0)
       ;ENDFOLD (BASISTECH INI)
    ;ENDFOLD (INI)
+
+   ; Activate tool and base of fDatDefault. INVERSE() and the robot pose sent
+   ; to the rc_cube use the active $TOOL/$BASE, not those of the motions.
+   BAS(#TOOL, fDatDefault.TOOL_NO)
+   BAS(#BASE, fDatDefault.BASE_NO)
 
    Configure()
    GripperInit()
@@ -65,22 +75,37 @@ DEF OrientedPlacing()
       ENDIF
 
       ; 2. For each grasp: gripper pose that puts the object onto F_PLACE_POSE,
-      ;    and is it reachable? Take the first grasp that is.
-      iGrasp = 1
+      ;    and are it and the pose above it reachable? Take the first grasp that is.
+      iDropGrasp = 0
       bFoundReachable = FALSE
       FOR j = 1 TO NUMDETECTEDGRASPS
          ERR_STAT = 0
          AXIS_PICK = INVERSE(DETECTEDGRASPS[j], $AXIS_ACT, ERR_STAT)
          IF ERR_STAT == 0 THEN
+            IF iDropGrasp == 0 THEN
+               iDropGrasp = j
+            ENDIF
             F_MATCH_IN_HAND = INV_POS(DETECTEDGRASPS[j]) : DETECTEDMATCHES[j]
             F_TARGET_GRASP_POSE = F_PLACE_POSE : INV_POS(F_MATCH_IN_HAND)
+            F_PRE_PLACE = F_TARGET_GRASP_POSE
+            F_PRE_PLACE.Z = F_PRE_PLACE.Z + MOT_PRE_PLACE_Z_OFFSET
             IF IsPoseReachable(F_TARGET_GRASP_POSE, AXIS_PLACE, AXIS_PICK) THEN
-               iGrasp = j
-               bFoundReachable = TRUE
-               EXIT
+               IF IsPoseReachable(F_PRE_PLACE, AXIS_PRE_PLACE, AXIS_PLACE) THEN
+                  iGrasp = j
+                  bFoundReachable = TRUE
+                  EXIT
+               ENDIF
             ENDIF
          ENDIF
       ENDFOR
+
+      IF NOT bFoundReachable THEN
+         IF iDropGrasp == 0 THEN
+            RC_SETMSG("No detected grasp is reachable - stopping")
+            EXIT
+         ENDIF
+         iGrasp = iDropGrasp
+      ENDIF
 
       ; 3. Gripper width of the used grasp (without strokes: default opening, width 0)
       approachOpening = defaultOpening
@@ -89,7 +114,7 @@ DEF OrientedPlacing()
       ENDIF
       graspWidth = 2.0 * DETECTED_STROKE_GRASP[iGrasp]
 
-      ; 4. Pick and place, or drop the object of the first grasp
+      ; 4. Pick and place, or drop the object of the first reachable grasp
       IF bFoundReachable THEN
          PickAndPlace(DETECTEDGRASPS[iGrasp], AXIS_PLACE, MOT_PRE_GRASP_Z_OFFSET, MOT_PRE_PLACE_Z_OFFSET, approachOpening, graspWidth)
       ELSE
@@ -284,6 +309,7 @@ DEF GripperOpen(targetOpening:IN)
    DECL REAL targetOpening
    DECL KrlMsgPar_T params[1]
 
+   WAIT SEC 0 ; Stop the advance run: act only after the robot has arrived
    params[1] = {par_type #VALUE, par_real 0}
    params[1].par_real = targetOpening
    RC_SETMSG_PARAM("Gripper opening to %1 mm", params[])
@@ -304,6 +330,7 @@ DEF GripperClose(expectedWidth:IN)
    ;        below expectedWidth.
    DECL REAL expectedWidth
 
+   WAIT SEC 0 ; Stop the advance run: act only after the robot has arrived
    RC_SETMSG("Gripper closing")
 
    ; Example (force-controlled gripper): MyGripperGrip(force)

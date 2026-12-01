@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-This KUKA KRL program (`CadMatchExample.src`) demonstrates CAD-based object detection and pick-and-place operations using Roboception's rc_visard or rc_cube with the CADMatch software module. The robot identifies objects based on a predefined CAD template and attempts to pick them up and place them at a specified location.
+This KUKA KRL program (`CADMatch.src`) demonstrates CAD-based object detection and pick-and-place operations using Roboception's rc_visard or rc_cube with the CADMatch software module. The robot identifies objects based on a predefined CAD template and attempts to pick them up and place them at a specified location.
 
 The program follows these main steps:
 1.  Initializes the robot and EKI (EtherNet/KRL Interface) communication.
@@ -33,7 +33,7 @@ The program follows these main steps:
 
 ## 3. Configuration Parameters
 
-The following parameters at the beginning of `CadMatchExample.src` need to be configured before running the program:
+The following parameters at the beginning of `CADMatch.src` need to be configured before running the program:
 
 *   **EKI Service Names:**
     *   `serviceNameDetect[]`: EKI service name for object detection (e.g., `"rc_cadmatch-detect_object"`).
@@ -57,7 +57,7 @@ The following parameters at the beginning of `CadMatchExample.src` need to be co
 
 ## 4. Taught Positions
 
-The following positions need to be taught in the associated `.dat` file (`CadMatchExample.dat`):
+The following positions need to be taught in the associated `.dat` file (`CADMatch.dat`):
 
 *   `STARTPOSE`: The robot's starting/home position.
 *   `PLACEPOSE`: The target position where the object is placed.
@@ -93,7 +93,7 @@ You must adapt the example lines within these functions (e.g., `SetOutput(...)` 
 
 ## 7. Customization
 
-*   **Multiple Objects:** To process more than one detected object per cycle, modify the loop in `DEF CadMatchExample()` to iterate from `1` to `NUMDETECTEDGRASPS` and call `ExecutePickAndPlace` for each valid grasp.
+*   **Multiple Objects:** To process more than one detected object per cycle, modify the loop in `DEF CADMatch()` to iterate from `1` to `NUMDETECTEDGRASPS` and call `ExecutePickAndPlace` for each valid grasp.
 *   **Gripper Logic:** Adapt `GripperOpen()` and `GripperClose()` for your specific hardware.
 *   **Error Handling:** Enhance error handling as needed for your application.
 *   **Motion Parameters:** Adjust velocities, accelerations, and approximation parameters in the PTP and LIN motion commands for smoother and safer operation.
